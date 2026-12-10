@@ -21,7 +21,8 @@ fees AS (
     SELECT f.order_id, sum(f.amount) AS fees_signed
     FROM fee f
     JOIN fee_type t ON t.type_id = f.fee_type
-    WHERE t.fee_group IN ('commission', 'shipping', 'refund')
+    -- invoice_estimate: szacunek z miesiecznych faktur dla zamowien 2025 bez oplat z API (app/etl/fee_estimate.py)
+    WHERE t.fee_group IN ('commission', 'shipping', 'refund', 'invoice_estimate')
       AND f.order_id IS NOT NULL
     GROUP BY f.order_id
 )

@@ -89,7 +89,12 @@ def get_access_token(channel_id: int) -> str:
         params={"grant_type": "refresh_token", "refresh_token": refresh},
         timeout=30,
     )
-    t.raise_for_status()
+    if t.status_code != 200:
+        # Bez raise_for_status(): jego komunikat zawiera URL z refresh_tokenem.
+        # 400/401 = token wygasl lub zostal juz zuzyty -> trzeba zalogowac ponownie.
+        raise RuntimeError(
+            f"Odswiezenie tokenu nie powiodlo sie ({t.status_code}). "
+            f"Zaloguj ponownie: python -m app.auth --channel {channel_id}")
     tok = t.json()
     _save(engine, channel_id, tok)
     return tok["access_token"]

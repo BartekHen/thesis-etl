@@ -40,8 +40,10 @@ def empik_get(path, params=None):
 def sanitize(order):
     """Usuwa dane osobowe kupujacego przed zapisem do bazy."""
     o = dict(order)
+    # order_additional_fields zawiera e-mail (wykryte testem WN-3, 10.12.2026)
     for k in ("customer", "customer_notification_email",
-              "billing_address", "shipping_address"):
+              "billing_address", "shipping_address",
+              "order_additional_fields"):
         o.pop(k, None)
     return o
 

@@ -12,7 +12,9 @@ PAGE = 100
 def sanitize(form):
     """Usuwa dane osobowe kupującego przed zapisem do bazy."""
     f = dict(form)
-    for k in ("buyer", "invoice"):
+    # messageToSeller i note to wolny tekst kupujacego/sprzedawcy - moga
+    # zawierac e-mail lub telefon (wykryte testem WN-3, 10.12.2026)
+    for k in ("buyer", "invoice", "messageToSeller", "note"):
         f.pop(k, None)
     if isinstance(f.get("delivery"), dict):
         d = dict(f["delivery"])
@@ -78,6 +80,18 @@ def upsert_order(conn, channel_id, f):
         })
 
 
+def link_fees(conn, channel_id):
+    """Laczy z zamowieniami oplaty pobrane wczesniej niz same zamowienia
+    (ETL oplat uruchomiony przed ETL zamowien)."""
+    conn.execute(text("""
+        UPDATE fee f SET order_id = co.order_id
+        FROM customer_order co
+        WHERE f.channel_id = :ch AND f.order_id IS NULL
+          AND co.channel_id = f.channel_id
+          AND co.external_id = f.raw_payload -> 'order' ->> 'id'
+    """), {"ch": channel_id})
+
+
 def run(channel_id, days=365):
     engine = get_engine()
     token = get_access_token(channel_id)
@@ -101,6 +115,7 @@ def run(channel_id, days=365):
             for form in fetch_forms(token, since_iso):
                 upsert_order(c, channel_id, form)
                 count += 1
+            link_fees(c, channel_id)
         status, error = "ok", None
     except Exception as e:
         status, error = "error", str(e)[:500]

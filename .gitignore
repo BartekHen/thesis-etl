@@ -25,3 +25,10 @@ wynik_*.txt
 Thumbs.db
 przed.txt
 przed.txt
+
+# szkice pracy i wykresy z danymi sprzedazowymi
+dokumentacja/
+
+*.pbix
+*.pbip
+*.dump

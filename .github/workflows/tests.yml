@@ -1,0 +1,72 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt ruff mypy types-requests
+      - name: Ruff (styl i typowe bledy)
+        run: |
+          ruff check app tests demo
+          ruff format --check app tests demo
+      - name: mypy (typy w module HTTP, ETL, koszty, CLI)
+        run: mypy
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks (sekrety w plikach i calej historii Git)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: thesis
+          POSTGRES_PASSWORD: thesis
+          POSTGRES_DB: ecommerce
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U thesis"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DB_USER: thesis
+      DB_PASSWORD: thesis
+      DB_NAME: ecommerce
+      DB_HOST: localhost
+      DB_PORT: "5432"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # test WN-2 przeszukuje cala historie Git
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pytest-cov
+      - name: Migracje na pustej bazie (budowa schematu od zera)
+        run: python -m app.cli init-db
+      - name: Dane demo (fikcyjne zamowienia)
+        run: python -m app.cli demo
+      - name: Kontrole danych
+        run: python -m app.cli validate
+      - name: Testy z pokryciem kodu
+        run: python -m pytest -v --cov=app --cov-report=term-missing
+      - name: Obraz Docker aplikacji
+        run: docker build -t thesis-etl .

@@ -1,5 +1,7 @@
 import os
+
 import pandas as pd
+
 from app.db import get_engine
 
 SQL = """
@@ -23,8 +25,7 @@ def run():
     df["unit_cost_net"] = ""
     df["vat_rate"] = 0.23
     os.makedirs("data", exist_ok=True)
-    df.to_csv("data/product_costs.csv", index=False, sep=";",
-              encoding="utf-8-sig")
+    df.to_csv("data/product_costs.csv", index=False, sep=";", encoding="utf-8-sig")
     print(len(df), "produktow zapisano do data/product_costs.csv")
 
 

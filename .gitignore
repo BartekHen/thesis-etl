@@ -1,5 +1,6 @@
 # sekrety i konfiguracja lokalna
 .env
+!.env.example
 
 # srodowisko Pythona
 venv/
@@ -24,11 +25,16 @@ wynik_*.txt
 .DS_Store
 Thumbs.db
 przed.txt
-przed.txt
 
 # szkice pracy i wykresy z danymi sprzedazowymi
 dokumentacja/
 
+# raport Power BI z prawdziwymi danymi (w repo tylko zrzuty ekranu w docs/)
 *.pbix
 *.pbip
+*.Report/
+*.SemanticModel/
 *.dump
+
+# logi synchronizacji (scripts/sync.ps1)
+logs/

@@ -1,93 +1,163 @@
-# ThesisETL
+# ThesisETL – multichannel e-commerce analytics with GenAI
 
-System automatyzacji i analizy wielokanałowej sprzedaży e-commerce z wykorzystaniem
-generatywnej sztucznej inteligencji. Projekt realizowany w ramach pracy inżynierskiej
-(Politechnika Wrocławska, WIT). Aplikacja na własne potrzeby: analizuje sprzedaż
-na własnych kontach i nie jest udostępniana innym sprzedającym.
+[![tests](https://github.com/BartekHen/thesis-etl/actions/workflows/tests.yml/badge.svg)](https://github.com/BartekHen/thesis-etl/actions/workflows/tests.yml)
+![Python](https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![Power BI](https://img.shields.io/badge/Power%20BI-dashboard-F2C811?logo=powerbi&logoColor=black)
+![Gemini](https://img.shields.io/badge/Google%20Gemini-GenAI-8E75B2?logo=googlegemini&logoColor=white)
 
-## Zakres funkcjonalny
-- pobieranie zamówień, ofert i opłat z dwóch kont Allegro (REST API, OAuth device flow),
-- pobieranie zamówień i prowizji z Empik Marketplace (API Mirakl),
-- zapis do bazy PostgreSQL (upsert, ponowne uruchomienie nie tworzy duplikatów),
-- przypisanie kosztów zakupu produktów i obliczenie rentowności (widoki SQL),
-- generowanie tytułów i opisów ofert modelem Google Gemini z kontrolą jakości,
-- analiza w Power BI.
+End-to-end system that pulls sales data from **two Allegro accounts and Empik Marketplace**,
+calculates the **real net profit of every order** (revenue − purchase cost − marketplace fees)
+and helps write better offer titles with **Google Gemini** and an automatic quality check.
 
-Integracje z platformami działają wyłącznie w trybie odczytu.
+Built for my own e-commerce business as my engineering thesis at Wrocław University of Science
+and Technology: *„Projekt i implementacja systemu automatyzacji i analizy wielokanałowej sprzedaży
+e-commerce z wykorzystaniem generatywnej sztucznej inteligencji”*.
 
-## Architektura
-```
-API Allegro / API Empik ──► ETL (Python) ──► PostgreSQL ──► widoki SQL ──► Power BI
-                                                 ▲
-                         koszty zakupu (app/costs) │ treści AI (app/ai, Gemini)
-```
+> The repository contains **demo data** (fictional products and numbers), so you can run the whole
+> pipeline, the tests and the dashboard without marketplace accounts.
 
-## Struktura katalogów
-| Ścieżka | Zawartość |
+![Dashboard – overview](docs/img/dashboard-overview.png)
+
+## What it does
+
+| | |
 |---|---|
-| `app/auth.py` | autoryzacja Allegro (device flow), zapis i odświeżanie tokenów per kanał |
-| `app/http.py`, `app/db.py` | klient HTTP Allegro, połączenie z bazą |
-| `app/etl/` | ETL: `orders`, `offers`, `fees`, `fee_types` (Allegro), `empik_orders` (Empik) |
-| `app/costs/rules.py` | wczytanie regul grup produktow i kosztow z `data/produkty.csv` |
-| `app/costs/assign_costs.py` | przypisanie kosztów zakupu i grup produktów (tabela `product_cost`) |
-| `app/costs/migrate_rules.py` | jednorazowa migracja starych regul i `koszty.csv` do `produkty.csv` |
-| `app/costs/profit_by_group.py` | raport zysku per grupa produktów |
-| `app/ai/` | generowanie tytułów i opisów (Gemini), statystyki jakości |
-| `sql/init/01_schema.sql` | schemat bazy (uruchamiany przy pierwszym starcie kontenera) |
-| `sql/02_fee_groups.sql` | grupy typów opłat Allegro |
-| `sql/03_profit.sql` | widok rentowności per zamówienie `v_order_profit` |
-| `sql/04_ai.sql` | tabela treści AI |
-| `sql/05_item_profit.sql` | grupa produktu, źródło kosztu, widok per pozycja `v_item_profit` |
-| `sql/*.sql` (pozostałe) | zapytania kontrolne i raporty |
+| **ETL** | Orders, offers and billing entries from the Allegro REST API (OAuth 2.0 device flow, incremental, idempotent upserts) and orders + commissions from Empik (Mirakl API). Historical Allegro data imported from CSV exports. |
+| **Profit model** | Purchase costs assigned to products by rules kept in a CSV file (no code change for a new product), optionally with a cost history by date; SQL views `v_order_profit` and `v_item_profit` split revenue and fees down to order items and correct the result for customer returns and paid orders cancelled by the seller. |
+| **Reliability** | One CLI (`python -m app.cli`), HTTP retries with back-off for 429/5xx, structured logs without secrets, a lock against parallel ETL runs, a detailed run log (`etl_run`), versioned DB migrations and data-quality checks. |
+| **GenAI** | Gemini proposes offer titles and descriptions using the original title plus product specs. Every proposal is scored automatically (keyword coverage, Allegro's 75-character limit, invented parameters, readability) and compared with the seller's original title. |
+| **Dashboard** | Power BI report: overview and seasonality, channels, products, AI proposals; data source switchable with two parameters (`Serwer`, `BazaDanych`). |
+| **Privacy & safety** | Read-only API scopes, buyer personal data removed before saving, secrets outside the repo; all checked by automated tests. |
 
-## Uruchomienie
-Wymagania: Docker, Python 3, konto deweloperskie Allegro, klucz API Empik, klucz API Gemini.
+## Architecture
 
-1. Plik `.env` w katalogu głównym (nie jest w repozytorium):
-   ```
-   DB_USER=...  DB_PASSWORD=...  DB_NAME=ecommerce  DB_HOST=localhost  DB_PORT=5432
-   ALLEGRO_CLIENT_ID=...  ALLEGRO_CLIENT_SECRET=...  ALLEGRO_USER_AGENT=...
-   EMPIK_API_KEY=...  EMPIK_API_URL=https://marketplace.empik.com
-   GEMINI_API_KEY=...  GEMINI_MODEL=...
-   ```
-2. Baza: `docker compose up -d` (schemat z `sql/init` tworzy się automatycznie).
-3. Środowisko Pythona:
-   ```
-   python -m venv venv
-   .\venv\Scripts\Activate.ps1
-   pip install -r requirements.txt
-   ```
-4. Produkty i koszty zakupu: skopiuj `app/costs/produkty.example.csv` do `data/produkty.csv`
-   (folder `data/` nie jest w repozytorium) i uzupelnij `koszt_netto` (zl za 1 szt., netto) dla kazdej grupy.
-   Plik zawiera tez reguly przypisania nazw ofert do grup (kolumny `wzorzec`, `wyklucz`, `priorytet`,
-   skladnia w `app/costs/rules.py`); nowy produkt = nowy wiersz, bez zmian w kodzie.
-5. Autoryzacja kont Allegro (raz na konto, w przeglądarce): `python -m app.auth --channel 1`
-6. ETL (dla każdego kanału Allegro):
-   ```
-   python -m app.etl.fee_types --channel 1
-   python -m app.etl.orders --channel 1
-   python -m app.etl.offers --channel 1
-   python -m app.etl.fees --channel 1
-   python -m app.etl.empik_orders --channel 3 --days 400
-   ```
-7. Widoki i koszty (polecenia SQL uruchamiane przez `docker exec -i thesis_db psql ...`):
-   `sql/02_fee_groups.sql`, `sql/03_profit.sql`, `sql/04_ai.sql`, `sql/05_item_profit.sql`,
-   potem `python -m app.costs.assign_costs`.
-8. Power BI: połączenie z PostgreSQL (`localhost:5432`, baza `ecommerce`),
-   widoki `v_order_profit`, `v_item_profit`, tabele `channel`, `ai_content`.
+```mermaid
+flowchart LR
+    A[Allegro REST API<br/>2 accounts] --> E[ETL · Python]
+    B[Empik / Mirakl API] --> E
+    C[Allegro CSV exports<br/>2025 history] --> E
+    E --> D[(PostgreSQL 16<br/>Docker)]
+    K[produkty.csv<br/>purchase costs] --> P[Cost assignment]
+    P --> D
+    D --> V[SQL views<br/>v_order_profit · v_item_profit]
+    V --> BI[Power BI dashboard]
+    D --> G[Gemini · titles & descriptions]
+    G --> Q[Quality gate<br/>title_quality.py]
+    Q --> D
+```
 
-## Wykorzystanie API Allegro (scopes)
-| Scope | Funkcja aplikacji | Wykorzystanie |
-|---|---|---|
-| `allegro:api:orders:read` | analiza sprzedaży | pobieranie zamówień |
-| `allegro:api:sale:offers:read` | import ofert | pobieranie danych ofert |
-| `allegro:api:billing:read` | analiza kosztów | pobieranie opłat i prowizji |
-| `allegro:api:payments:read` | analiza płatności | odczyt płatności |
+## Tech stack
 
-## Dostęp i bezpieczeństwo danych
-Tokeny i klucze przechowywane lokalnie (`.env`, tabela `channel_credential`), poza repozytorium.
-Dane osobowe kupujących (dane kupującego, adresy, faktura) są usuwane z danych zamówień przed zapisem (funkcje `sanitize` w ETL Allegro i Empik).
-Pobrane dane, kopie bazy i faktury nie są publikowane (`.gitignore`).
+Python (requests, pandas, SQLAlchemy, google-genai) · PostgreSQL 16 in Docker · SQL views ·
+Power BI (PBIP project, TMDL model) · pytest + pytest-cov · Ruff · mypy · Gitleaks · GitHub Actions.
 
-## Kontakt
-henioszrub@gmail.com
+## AI titles: why a quality gate
+
+The first prompt versions received only the seller's title and asked the model to "optimise" it.
+Measured on 50 real offers, the model **shortened good titles and dropped search keywords**:
+
+| prompt | input | avg. length | keywords kept | better than original |
+|---|---|---|---|---|
+| `title_v2` | title only | 63 chars | 86% | 40% |
+| `title_v3` | title only | 58 chars | 80% | 14% |
+| `title_v4` | title + product specs + keyword list, 3 candidates, automatic scoring | *see `python -m app.ai.evaluate`* | | |
+
+`title_v4` keeps every keyword of the original, may add phrases from the product specification
+(e.g. "HEPA filter") and is stored only when it scores at least as well as the original;
+otherwise the status says `original_better` or `keywords_lost`. Proposals are never published
+automatically – the system has read-only access to the marketplaces.
+
+## Quick start (demo data)
+
+Requirements: Docker, Python 3.12+.
+
+```powershell
+git clone https://github.com/BartekHen/thesis-etl.git
+cd thesis-etl
+copy .env.example .env            # Linux/macOS: cp .env.example .env
+docker compose up -d              # PostgreSQL 16
+python -m venv venv
+.\venv\Scripts\Activate.ps1       # Linux/macOS: source venv/bin/activate
+pip install -r requirements.txt
+python -m app.cli init-db         # schema, views, migrations
+python -m app.cli demo            # fictional shop, no API keys needed
+python -m app.cli validate        # configuration + data-quality checks
+python -m pytest -v
+```
+
+Expected demo result: 3616 orders, net revenue 1 307 731 PLN, profit 204 753 PLN (15.7%).
+
+Dashboard: open the Power BI project, then *Transform data → Edit parameters* and set
+`Serwer = localhost`, `BazaDanych = ecommerce_demo`, refresh.
+
+## Running with real marketplace data
+
+1. Fill in `.env` (Allegro client id/secret, Empik API key, Gemini API key).
+2. Authorise each Allegro account once: `python -m app.auth --channel 1`
+3. Schema and fee types: `python -m app.cli init-db`, `python -m app.etl.fee_types --channel 1`
+4. Purchase costs: copy `app/costs/produkty.example.csv` to `data/produkty.csv` and fill in costs
+   (optional cost history: `app/costs/koszty_historia.example.csv` → `data/koszty_historia.csv`).
+5. Everything at once – orders, fees, offers, returns for each Allegro account, Empik orders,
+   cost assignment:
+   ```powershell
+   python -m app.cli sync --all      # or: --source allegro / --source empik
+   python -m app.cli status          # last ETL run per channel
+   python -m app.cli validate        # data-quality checks, exit code 1 on a problem
+   ```
+6. AI titles: `python -m app.cli ai titles --limit 10`, prompt comparison: `python -m app.cli ai evaluate`.
+7. Daily run (Windows Task Scheduler): `.\scripts\zaplanuj_synchronizacje.ps1` (logs in `logs/`).
+8. App in Docker instead of a local venv: `docker compose --profile app run --rm app python -m app.cli status`.
+
+Historical 2025 data (API keeps 12 months): `python -m app.etl.allegro_csv --channel 1 data/allegro_csv/konto_1`,
+fee estimate from monthly invoices: `python -m app.etl.fee_estimate`, its accuracy check:
+`python -m app.analysis.fee_backtest`.
+
+## Tests
+
+`python -m pytest -v` – unit tests (no database, no internet) and database tests on the views.
+They check, among others: profit per item equals profit per order, an independent recalculation
+of every order's profit, returns and cancellations, cost history, HTTP retries (429, 5xx, timeout,
+invalid JSON) on a local test server, the ETL lock, resuming after a failure without gaps or
+duplicates, no buyer e-mails/addresses in the database, read-only API usage, no secrets in the
+Git history, and the AI quality gate.
+
+```powershell
+ruff check app tests demo; ruff format --check app tests demo   # style
+mypy                                                            # types (core modules)
+python -m pytest --cov=app --cov-report=term-missing            # tests + coverage
+```
+
+GitHub Actions runs lint, mypy, Gitleaks, migrations on an empty database, the demo load,
+the data checks, the tests with coverage and the Docker build on every push.
+
+## Project structure
+
+| Path | Contents |
+|---|---|
+| `app/cli.py`, `app/pipeline.py` | command-line interface, full synchronisation pipeline |
+| `app/config.py`, `app/logging_config.py`, `app/exceptions.py` | `.env` validation, logging with secret masking, error types |
+| `app/migrate.py`, `app/checks.py` | versioned SQL migrations (`schema_migrations`), data-quality checks |
+| `app/auth.py`, `app/http.py`, `app/db.py` | Allegro OAuth device flow and token refresh, HTTP client with retries, DB connection |
+| `app/etl/` | Allegro orders, offers, fees, returns, fee types; Empik orders; CSV import; fee estimates from invoices; `runner.py` – run log and lock |
+| `app/analysis/` | experiments, e.g. accuracy of the invoice-based fee estimate (MAE, WAPE) |
+| `app/costs/` | product-to-group rules and purchase costs from CSV, cost assignment, profit by group |
+| `app/ai/` | Gemini titles and descriptions, `title_quality.py` (scoring), `evaluate.py` (prompt comparison) |
+| `sql/` | schema, fee groups, profit views, AI table, control queries |
+| `demo/load_demo.py` | fictional shop with three sales channels for demo and CI |
+| `tests/` | pytest suite |
+| `scripts/` | Windows Task Scheduler setup and the daily sync script |
+| `Dockerfile`, `docker-compose.yml` | database and (optional) application containers |
+| `diagramy/` | architecture, ERD and use-case diagrams (draw.io) |
+
+## Opis po polsku
+
+System do analizy rentowności sprzedaży na dwóch kontach Allegro i w Empik Marketplace:
+pobiera zamówienia i opłaty przez API, przypisuje koszty zakupu z faktur, liczy zysk netto
+na zamówienie i produkt (widoki SQL), pokazuje wyniki w Power BI i generuje propozycje tytułów
+ofert modelem Gemini z automatyczną oceną jakości. Projekt powstał w ramach pracy inżynierskiej
+na Politechnice Wrocławskiej. W repozytorium są wyłącznie dane demonstracyjne.
+
+## Author
+
+Bartosz Potoczny · [LinkedIn](https://www.linkedin.com/in/bartosz-potoczny) · henioszrub@gmail.com

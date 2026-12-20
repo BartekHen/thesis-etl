@@ -1,0 +1,5 @@
+# Historia kosztow zakupu (opcjonalna). Skopiuj do data/koszty_historia.csv.
+# Kazdy wiersz: od tej daty (wlacznie) zamowienia z grupy dostaja podany koszt netto 1 szt.
+# Przed pierwsza data obowiazuje koszt z data/produkty.csv. Separator: srednik.
+grupa;od;koszt_netto;zrodlo_kosztu
+hy300;2026-03-01;118,50;faktury_aliexpress

@@ -18,16 +18,16 @@ Kolumny (separator ;, kodowanie UTF-8):
                  wpisac w jednym wierszu grupy
 Wiersze zaczynajace sie od # sa pomijane.
 """
+
 import csv
 import os
 import re
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 
 PRODUCTS_FILE = Path(os.getenv("PRODUCTS_FILE", "data/produkty.csv"))
 
-SOURCES = {"faktury_aliexpress", "faktury_pl", "szacunek_z_faktur",
-           "deklaracja", "break_even"}
+SOURCES = {"faktury_aliexpress", "faktury_pl", "szacunek_z_faktur", "deklaracja", "break_even"}
 NO_GROUP = "-"
 AND = "&"
 
@@ -49,32 +49,34 @@ def _regex(expr, line, what):
     try:
         return re.compile(expr, re.IGNORECASE)
     except re.error as e:
-        raise ValueError(f"{PRODUCTS_FILE}, wiersz {line}: bledny {what} "
-                         f"'{expr}' ({e})") from None
+        raise ValueError(f"{PRODUCTS_FILE}, wiersz {line}: bledny {what} '{expr}' ({e})") from None
 
 
 def _number(text, line, what):
     try:
         return float(text.replace(",", "."))
     except ValueError:
-        raise ValueError(f"{PRODUCTS_FILE}, wiersz {line}: {what} "
-                         f"'{text}' nie jest liczba") from None
+        raise ValueError(f"{PRODUCTS_FILE}, wiersz {line}: {what} '{text}' nie jest liczba") from None
 
 
-@lru_cache(maxsize=None)
+@cache
 def _load(path):
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(
             f"Brak pliku regul produktow: {path}. Skopiuj "
             f"app/costs/produkty.example.csv do {path} i uzupelnij kolumne "
-            f"koszt_netto (albo wygeneruj plik: python -m app.costs.migrate_rules).")
-    rules, costs, sources = [], {}, {}
+            f"koszt_netto (albo wygeneruj plik: python -m app.costs.migrate_rules)."
+        )
+    rules: list = []
+    costs: dict[str, float | None] = {}
+    sources: dict[str, str] = {}
     with open(path, encoding="utf-8-sig", newline="") as f:
         lines = (ln for ln in f if not ln.lstrip().startswith("#"))
         reader = csv.DictReader(lines, delimiter=";")
-        missing = {"grupa", "wzorzec", "priorytet", "zrodlo_kosztu",
-                   "koszt_netto"} - set(reader.fieldnames or [])
+        missing = {"grupa", "wzorzec", "priorytet", "zrodlo_kosztu", "koszt_netto"} - set(
+            reader.fieldnames or []
+        )
         if missing:
             raise ValueError(f"{path}: brak kolumn {sorted(missing)}")
         for n, r in enumerate(reader, start=2):
@@ -84,30 +86,28 @@ def _load(path):
                 continue
             if not group or not pattern:
                 raise ValueError(f"{path}, wiersz {n}: wymagane grupa i wzorzec")
-            parts = [_regex(p.strip(), n, "wzorzec")
-                     for p in pattern.split(AND) if p.strip()]
+            parts = [_regex(p.strip(), n, "wzorzec") for p in pattern.split(AND) if p.strip()]
             excl = (r.get("wyklucz") or "").strip()
             prio = _number(r["priorytet"], n, "priorytet")
-            rules.append(_Rule(group, parts,
-                               _regex(excl, n, "wyklucz") if excl else None,
-                               prio, n))
+            rules.append(_Rule(group, parts, _regex(excl, n, "wyklucz") if excl else None, prio, n))
             if group == NO_GROUP:
                 continue
             src = (r["zrodlo_kosztu"] or "").strip()
             cost = (r["koszt_netto"] or "").strip()
             if src:
                 if src not in SOURCES:
-                    raise ValueError(f"{path}, wiersz {n}: nieznane zrodlo kosztu "
-                                     f"'{src}' (dozwolone: {sorted(SOURCES)})")
+                    raise ValueError(
+                        f"{path}, wiersz {n}: nieznane zrodlo kosztu '{src}' (dozwolone: {sorted(SOURCES)})"
+                    )
                 if sources.setdefault(group, src) != src:
-                    raise ValueError(f"{path}, wiersz {n}: grupa {group} ma rozne "
-                                     f"zrodla kosztu w kilku wierszach")
+                    raise ValueError(
+                        f"{path}, wiersz {n}: grupa {group} ma rozne zrodla kosztu w kilku wierszach"
+                    )
             if cost:
                 c = _number(cost, n, "koszt_netto")
                 if costs.setdefault(group, c) != c:
-                    raise ValueError(f"{path}, wiersz {n}: grupa {group} ma rozne "
-                                     f"koszty w kilku wierszach")
-    rules.sort(key=lambda x: x.priority)      # sort stabilny: remis = kolejnosc w pliku
+                    raise ValueError(f"{path}, wiersz {n}: grupa {group} ma rozne koszty w kilku wierszach")
+    rules.sort(key=lambda x: x.priority)  # sort stabilny: remis = kolejnosc w pliku
     return rules, costs, sources
 
 

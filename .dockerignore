@@ -1,0 +1,11 @@
+.env
+venv/
+data/
+faktury/
+dokumentacja/
+Claude outputs/
+.git/
+**/__pycache__/
+*.dump
+dump.sql
+*.pbix

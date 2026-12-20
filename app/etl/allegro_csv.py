@@ -16,6 +16,7 @@ Zasady:
 - Zamowienie, ktore juz jest w bazie (np. pobrane z API), NIE jest
   nadpisywane: ON CONFLICT DO NOTHING. Dane z API sa pelniejsze.
 """
+
 import argparse
 import csv
 import glob
@@ -46,8 +47,9 @@ def read_report(path):
     """Plik ma kilka sekcji, kazda z wlasnym naglowkiem zaczynajacym sie od
     'Type' (order, lineItem, uslugi dodatkowe, summary). Jak kilka arkuszy
     w jednym pliku Excela - czytamy naglowek i dopasowujemy do niego wiersze."""
-    orders, items = {}, {}
-    header = None
+    orders: dict[str, dict] = {}
+    items: dict[str, list] = {}
+    header: list[str] = []
     with open(path, encoding="utf-8-sig", newline="") as f:
         for row in csv.reader(f):
             if not row:
@@ -55,7 +57,7 @@ def read_report(path):
             if row[0] == "Type":
                 header = row
                 continue
-            rec = dict(zip(header, row))
+            rec = dict(zip(header, row, strict=False))
             if row[0] == "order":
                 orders[rec["OrderId"]] = rec
             elif row[0] == "lineItem" and "OfferId" in rec:
@@ -69,20 +71,20 @@ def to_order(o, lines):
         "id": o["OrderId"],
         "source": "allegro_csv",
         "marketplace": {"id": o.get("Marketplace")},
-        "payment": {"status": o.get("PaymentStatus"),
-                    "provider": o.get("PaymentProvider")},
-        "fulfillment": {"status": o.get("SellerStatus"),
-                        "provider": o.get("FulfillmentProvider")},
-        "delivery": {"method": {"name": o.get("DeliveryMethod")},
-                     "smart": o.get("Smart") == "yes"},
-        "lineItems": [{
-            "id": li.get("LineItemId"),
-            "offer": {"id": li.get("OfferId"), "name": li.get("Name")},
-            "quantity": int(li.get("Quantity") or 1),
-            "price": {"amount": li.get("Price"), "currency": li.get("Currency")},
-            "taxRate": li.get("TaxRate"),
-            "returnsQuantity": int(li.get("ReturnsQuantity") or 0),
-        } for li in lines],
+        "payment": {"status": o.get("PaymentStatus"), "provider": o.get("PaymentProvider")},
+        "fulfillment": {"status": o.get("SellerStatus"), "provider": o.get("FulfillmentProvider")},
+        "delivery": {"method": {"name": o.get("DeliveryMethod")}, "smart": o.get("Smart") == "yes"},
+        "lineItems": [
+            {
+                "id": li.get("LineItemId"),
+                "offer": {"id": li.get("OfferId"), "name": li.get("Name")},
+                "quantity": int(li.get("Quantity") or 1),
+                "price": {"amount": li.get("Price"), "currency": li.get("Currency")},
+                "taxRate": li.get("TaxRate"),
+                "returnsQuantity": int(li.get("ReturnsQuantity") or 0),
+            }
+            for li in lines
+        ],
     }
     return {
         "ext": o["OrderId"],
@@ -92,12 +94,15 @@ def to_order(o, lines):
         "cur": o.get("TotalToPayCurrency") or "PLN",
         "ship": num(o.get("DeliveryAmount")),
         "raw": json.dumps(raw, ensure_ascii=False),
-        "items": [{
-            "oe": li.get("OfferId"),
-            "n": li.get("Name"),
-            "q": int(li.get("Quantity") or 1),
-            "p": num(li.get("Price")),
-        } for li in lines],
+        "items": [
+            {
+                "oe": li.get("OfferId"),
+                "n": li.get("Name"),
+                "q": int(li.get("Quantity") or 1),
+                "p": num(li.get("Price")),
+            }
+            for li in lines
+        ],
     }
 
 
@@ -115,24 +120,29 @@ def load_all(paths):
 
 def insert(conn, channel_id, o):
     from sqlalchemy import text
-    order_id = conn.execute(text("""
+
+    order_id = conn.execute(
+        text("""
         INSERT INTO customer_order
             (channel_id, external_id, ordered_at, status, total_amount,
              currency, shipping_cost, raw_payload)
         VALUES (:ch, :ext, :at, :st, :tot, :cur, :ship, CAST(:raw AS jsonb))
         ON CONFLICT (channel_id, external_id) DO NOTHING
         RETURNING order_id
-    """), {"ch": channel_id, **{k: o[k] for k in
-                                ("ext", "at", "st", "tot", "cur", "ship", "raw")}}
+    """),
+        {"ch": channel_id, **{k: o[k] for k in ("ext", "at", "st", "tot", "cur", "ship", "raw")}},
     ).scalar()
-    if order_id is None:          # juz bylo w bazie -> pomijamy
+    if order_id is None:  # juz bylo w bazie -> pomijamy
         return False
     for li in o["items"]:
-        conn.execute(text("""
+        conn.execute(
+            text("""
             INSERT INTO order_item
                 (order_id, offer_external_id, name, quantity, unit_price)
             VALUES (:o, :oe, :n, :q, :p)
-        """), {"o": order_id, **li})
+        """),
+            {"o": order_id, **li},
+        )
     return True
 
 
@@ -146,40 +156,34 @@ def run(channel_id, paths, dry_run=False):
     if dry_run:
         return
 
-    from sqlalchemy import text
     from app.db import get_engine
     from app.etl.orders import link_fees
-    engine = get_engine()
-    with engine.begin() as c:
-        run_id = c.execute(text("""
-            INSERT INTO etl_run (channel_id, entity, status)
-            VALUES (:ch, 'orders_csv', 'running') RETURNING run_id
-        """), {"ch": channel_id}).scalar()
+    from app.etl.runner import etl_run
 
-    added = 0
-    try:
+    engine = get_engine()
+    with etl_run(engine, channel_id, "orders_csv") as run:
         with engine.begin() as c:
             for o in orders.values():
-                added += insert(c, channel_id, o)
+                run.read += 1
+                run.inserted += insert(c, channel_id, o)
             link_fees(c, channel_id)
-        status, error = "ok", None
-    except Exception as e:
-        status, error = "error", str(e)[:500]
-
-    with engine.begin() as c:
-        c.execute(text("""
-            UPDATE etl_run SET finished_at = now(), rows_loaded = :n,
-                   status = :s, error = :e WHERE run_id = :r
-        """), {"n": added, "s": status, "e": error, "r": run_id})
-    print(f"Kanal {channel_id}: {status}, dodanych: {added}, "
-          f"pominietych (juz w bazie): {len(orders) - added}", error or "")
+    print(
+        f"Kanal {channel_id}: dodanych {run.inserted}, pominietych (juz w bazie): {run.read - run.inserted}"
+    )
+    return run
 
 
-if __name__ == "__main__":
+def main(argv=None):
+    from app.logging_config import setup_logging
+
+    setup_logging()
     p = argparse.ArgumentParser()
     p.add_argument("--channel", type=int, required=True)
     p.add_argument("paths", nargs="+", help="pliki CSV albo folder z plikami")
-    p.add_argument("--dry-run", action="store_true",
-                   help="tylko policz, nic nie zapisuj do bazy")
-    a = p.parse_args()
+    p.add_argument("--dry-run", action="store_true", help="tylko policz, nic nie zapisuj do bazy")
+    a = p.parse_args(argv)
     run(a.channel, a.paths, a.dry_run)
+
+
+if __name__ == "__main__":
+    main()

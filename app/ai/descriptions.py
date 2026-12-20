@@ -1,18 +1,21 @@
+"""Generowanie propozycji opisow ofert (Gemini) na podstawie nazwy oferty
+i specyfikacji produktu (app/ai/product_specs.csv).
+
+Uzycie: python -m app.ai.descriptions --channel 1 --limit 3 --prompt desc_v2
+"""
+
 import argparse
-import csv
 import time
-from pathlib import Path
 
 from sqlalchemy import text
 
-from app.ai.titles import (MAX_ATTEMPTS, MODEL, PAUSE, call_model,
-                           get_client, invented_tokens)
-from app.costs.assign_costs import classify
+from app.ai.specs import load_specs, spec_text
+from app.ai.titles import MAX_ATTEMPTS, MODEL, PAUSE, call_model, get_client, invented_tokens
+from app.costs.rules import classify
 from app.db import get_engine
 
 # limity dlugosci per wersja promptu (min, max)
 LIMITS = {"desc_v1": (600, 1200), "desc_v2": (400, 1200)}
-SPECS_FILE = Path(__file__).with_name("product_specs.csv")
 
 PROMPTS = {
     "desc_v1": (
@@ -45,22 +48,6 @@ PROMPTS = {
 }
 
 
-def load_specs():
-    with open(SPECS_FILE, encoding="utf-8") as f:
-        return {r["grupa"]: r for r in csv.DictReader(f, delimiter=";")}
-
-
-def spec_text(spec):
-    parts = [
-        f"Produkt: {spec['produkt']}",
-        f"Marka: {spec['marka']}" if spec["marka"] else "",
-        f"Model: {spec['model']}" if spec["model"] else "",
-        f"Cechy: {spec['cechy']}" if spec["cechy"] else "",
-        f"W zestawie: {spec['zestaw']}" if spec["zestaw"] else "",
-    ]
-    return "\n".join(p for p in parts if p)
-
-
 def check(source, desc, limits):
     min_len, max_len = limits
     problems = []
@@ -68,8 +55,7 @@ def check(source, desc, limits):
         problems.append(f"ma {len(desc)} znakow, wymagane {min_len}-{max_len}")
     bad = invented_tokens(source, desc)
     if bad:
-        problems.append("zawiera oznaczenia spoza nazwy i specyfikacji: "
-                        + ", ".join(bad))
+        problems.append("zawiera oznaczenia spoza nazwy i specyfikacji: " + ", ".join(bad))
     return problems, bad
 
 
@@ -89,15 +75,19 @@ def generate_description(client, name, spec, system, limits):
         if not problems:
             break
         print(f"    odrzucono: {'; '.join(problems)}", flush=True)
-        prompt = (f"{source}\n\nTwoj poprzedni opis:\n{desc}\n\n"
-                  f"Blad: {'; '.join(problems)}. Popraw i podaj sam opis:")
+        prompt = (
+            f"{source}\n\nTwoj poprzedni opis:\n{desc}\n\n"
+            f"Blad: {'; '.join(problems)}. Popraw i podaj sam opis:"
+        )
         time.sleep(PAUSE)
-    status = ("ok" if not problems else "suspect" if bad else "bad_length")
+    status = "ok" if not problems else "suspect" if bad else "bad_length"
     return desc, attempt, t_in, t_out, status
 
 
 def pending(conn, channel_id, version):
-    return conn.execute(text("""
+    return (
+        conn.execute(
+            text("""
         SELECT DISTINCT oi.name
         FROM order_item oi
         JOIN customer_order o ON o.order_id = oi.order_id
@@ -107,15 +97,20 @@ def pending(conn, channel_id, version):
               WHERE channel_id = :ch AND content_type = 'description'
                 AND prompt_version = :pv)
         ORDER BY oi.name
-    """), {"ch": channel_id, "pv": version}).scalars().all()
+    """),
+            {"ch": channel_id, "pv": version},
+        )
+        .scalars()
+        .all()
+    )
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--channel", type=int, default=1)
     ap.add_argument("--limit", type=int, default=3)
-    ap.add_argument("--prompt", choices=list(PROMPTS), default="desc_v1")
-    args = ap.parse_args()
+    ap.add_argument("--prompt", choices=list(PROMPTS), default="desc_v2")
+    args = ap.parse_args(argv)
 
     specs = load_specs()
     client = get_client()
@@ -127,24 +122,35 @@ def main():
                 todo.append((name, group))
             else:
                 print(f"  pomijam (brak grupy w specyfikacji): {name}")
-        todo = todo[:args.limit]
+        todo = todo[: args.limit]
         print(f"Do przetworzenia: {len(todo)}")
         for name, group in todo:
             desc, att, t_in, t_out, status = generate_description(
-                client, name, specs[group], PROMPTS[args.prompt],
-                LIMITS[args.prompt])
-            conn.execute(text("""
+                client, name, specs[group], PROMPTS[args.prompt], LIMITS[args.prompt]
+            )
+            conn.execute(
+                text("""
                 INSERT INTO ai_content
                     (channel_id, content_type, original_text, generated_text,
                      char_count, attempts, model, prompt_version, status,
                      tokens_in, tokens_out)
                 VALUES (:ch, 'description', :orig, :gen, :cc, :att, :model,
                         :pv, :st, :ti, :to)
-            """), {"ch": args.channel, "orig": name, "gen": desc,
-                   "cc": len(desc), "att": att, "model": MODEL,
-                   "pv": args.prompt, "st": status, "ti": t_in, "to": t_out})
-            print(f"[{group}, {len(desc)} zn, proby {att}, {status}] {name}\n"
-                  f"{desc}\n")
+            """),
+                {
+                    "ch": args.channel,
+                    "orig": name,
+                    "gen": desc,
+                    "cc": len(desc),
+                    "att": att,
+                    "model": MODEL,
+                    "pv": args.prompt,
+                    "st": status,
+                    "ti": t_in,
+                    "to": t_out,
+                },
+            )
+            print(f"[{group}, {len(desc)} zn, proby {att}, {status}] {name}\n{desc}\n")
             time.sleep(PAUSE)
 
 

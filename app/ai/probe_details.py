@@ -1,4 +1,5 @@
 """Test: jakie dane zwraca Allegro dla ofert z zamowien (bez zapisu do bazy)."""
+
 import argparse
 import json
 
@@ -31,7 +32,8 @@ def main():
 
     token = get_access_token(args.channel)
     with get_engine().connect() as conn:
-        rows = conn.execute(text("""
+        rows = conn.execute(
+            text("""
             SELECT DISTINCT ON (oi.offer_external_id)
                    oi.offer_external_id, oi.name
             FROM order_item oi
@@ -39,7 +41,9 @@ def main():
             WHERE o.channel_id = :ch AND oi.offer_external_id IS NOT NULL
             ORDER BY oi.offer_external_id
             LIMIT :n
-        """), {"ch": args.channel, "n": args.n}).all()
+        """),
+            {"ch": args.channel, "n": args.n},
+        ).all()
 
     print(f"Ofert do sprawdzenia: {len(rows)}")
     for offer_id, name in rows:

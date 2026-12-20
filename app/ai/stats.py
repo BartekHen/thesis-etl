@@ -2,6 +2,7 @@
 
 Uzycie: python -m app.ai.stats --channel 1 [--type title|description]
 """
+
 import argparse
 
 import pandas as pd
@@ -34,18 +35,19 @@ QUERY = """
 def recheck(conn, channel_id, content_type):
     """Ta sama kontrola wymyslonych oznaczen dla wszystkich wersji promptu,
     zeby porownanie bylo uczciwe (v1/v2 nie mialy jej w trakcie generowania)."""
-    rows = conn.execute(text("""
+    rows = conn.execute(
+        text("""
         SELECT prompt_version, original_text, generated_text
         FROM ai_content
         WHERE channel_id = :ch AND content_type = :typ
-    """), {"ch": channel_id, "typ": content_type}).all()
+    """),
+        {"ch": channel_id, "typ": content_type},
+    ).all()
     df = pd.DataFrame(rows, columns=["prompt", "orig", "gen"])
-    df["wymyslone"] = [invented_tokens(o or "", g or "")
-                       for o, g in zip(df["orig"], df["gen"])]
+    df["wymyslone"] = [invented_tokens(o or "", g or "") for o, g in zip(df["orig"], df["gen"], strict=False)]
     df["podejrzany"] = df["wymyslone"].str.len() > 0
     print(f"\nKontrola po fakcie ({content_type}):")
-    print(df.groupby("prompt")["podejrzany"]
-            .agg(n="size", podejrzane="sum").to_string())
+    print(df.groupby("prompt")["podejrzany"].agg(n="size", podejrzane="sum").to_string())
     for _, r in df[df["podejrzany"]].iterrows():
         print(f"  [{r['prompt']}] {r['gen']}  ->  {', '.join(r['wymyslone'])}")
 
@@ -54,13 +56,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--channel", type=int, default=1)
     ap.add_argument("--type", choices=["title", "description"])
-    ap.add_argument("--recheck", action="store_true",
-                    help="kontrola wymyslonych oznaczen po fakcie")
+    ap.add_argument("--recheck", action="store_true", help="kontrola wymyslonych oznaczen po fakcie")
     args = ap.parse_args()
 
     with get_engine().connect() as conn:
-        df = pd.read_sql(text(QUERY), conn,
-                         params={"ch": args.channel, "typ": args.type})
+        df = pd.read_sql(text(QUERY), conn, params={"ch": args.channel, "typ": args.type})
         pd.set_option("display.width", 200)
         print(df.to_string(index=False))
         if args.recheck:

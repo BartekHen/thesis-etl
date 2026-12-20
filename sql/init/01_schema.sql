@@ -84,7 +84,14 @@ CREATE TABLE etl_run (
     finished_at timestamptz,
     rows_loaded integer,
     status      text,
-    error       text
+    error       text,
+    -- szczegoly przebiegu (app/etl/runner.py, sql/08_etl_run_details.sql)
+    window_from   timestamptz,
+    rows_read     integer,
+    rows_inserted integer,
+    rows_updated  integer,
+    retries       integer,
+    error_code    text
 );
 
 -- typy oplat Allegro (slownik z /billing/billing-types) + grupa do analizy (sql/02_fee_groups.sql)
@@ -119,6 +126,9 @@ CREATE TABLE ai_content (
     status                   text NOT NULL DEFAULT 'draft',
     tokens_in                integer,
     tokens_out               integer,
+    quality_score            numeric(4,3),
+    original_score           numeric(4,3),
+    keyword_coverage         numeric(4,3),
     created_at               timestamptz NOT NULL DEFAULT now()
 );
 

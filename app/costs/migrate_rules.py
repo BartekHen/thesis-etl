@@ -6,16 +6,36 @@ Opcje:         --costs data/koszty.csv  --out data/produkty.csv  --example
 (--example zapisuje wzorzec bez kwot, tak powstal app/costs/produkty.example.csv)
 Po sprawdzeniu wynikow plik data/koszty.csv nie jest juz potrzebny.
 """
+
 import argparse
 import csv
 import re
 from pathlib import Path
 
 BREAK_EVEN = {"papier_af", "kabel"}
-INVOICE_GROUPS = {"projektor", "booster", "x11", "m3", "v7", "v11", "bat_x11",
-                  "bat_v7", "bat_v11", "s7_pro", "carplay", "mata"}
-PL_INVOICE_GROUPS = {"hy300", "philips", "frytkownica", "frytkownica_hd9270",
-                     "basen_305", "basen_366", "tunel"}
+INVOICE_GROUPS = {
+    "projektor",
+    "booster",
+    "x11",
+    "m3",
+    "v7",
+    "v11",
+    "bat_x11",
+    "bat_v7",
+    "bat_v11",
+    "s7_pro",
+    "carplay",
+    "mata",
+}
+PL_INVOICE_GROUPS = {
+    "hy300",
+    "philips",
+    "frytkownica",
+    "frytkownica_hd9270",
+    "basen_305",
+    "basen_366",
+    "tunel",
+}
 ESTIMATE_GROUPS = {"parkside"}
 
 # produkty bez kodu modelu w nazwie, przypisane recznie (cala nazwa oferty)
@@ -31,7 +51,7 @@ ORDERED = [
     ("bat_x11", r"^(wydajna )?bateria & \bx11\b"),
     ("bat_v7", r"^(wydajna )?bateria & \bv7\b"),
     ("bat_v11", r"^(wydajna )?bateria & \bv11\b"),
-    ("-", r"^(wydajna )?bateria"),            # bateria bez znanego modelu: bez grupy
+    ("-", r"^(wydajna )?bateria"),  # bateria bez znanego modelu: bez grupy
     ("szczypce", "szczypce"),
     ("papier_af", "papier & fryer|frytkownic"),
     ("silikon_af", "silikon & fryer|frytkownic"),
@@ -90,12 +110,13 @@ def run(costs_path, out_path, example):
     costs = {}
     if not example:
         with open(costs_path, encoding="utf-8-sig", newline="") as f:
-            costs = {r["grupa"]: r["koszt_netto"].strip()
-                     for r in csv.DictReader(f, delimiter=";")}
+            costs = {r["grupa"]: r["koszt_netto"].strip() for r in csv.DictReader(f, delimiter=";")}
     rules = build_rules()
     groups = {g for g, _, _ in rules if g != "-"}
     seen, rows = set(), []
-    for g, w, p in sorted(rules, key=lambda r: (r[0] == "-", r[0], r[1].startswith("^") and r[1].endswith("$"), r[2])):
+    for g, w, p in sorted(
+        rules, key=lambda r: (r[0] == "-", r[0], r[1].startswith("^") and r[1].endswith("$"), r[2])
+    ):
         first = g not in seen and g != "-"
         seen.add(g)
         src = source(g) if first else ""
@@ -111,12 +132,10 @@ def run(costs_path, out_path, example):
             f.write("# Wzorzec pliku regul produktow (kolumny i skladnia: app/costs/rules.py)\n")
             f.write("# Skopiuj do data/produkty.csv i wpisz kwoty w kolumnie koszt_netto.\n")
         w = csv.writer(f, delimiter=";", lineterminator="\n")
-        w.writerow(["grupa", "wzorzec", "wyklucz", "priorytet",
-                    "zrodlo_kosztu", "koszt_netto"])
+        w.writerow(["grupa", "wzorzec", "wyklucz", "priorytet", "zrodlo_kosztu", "koszt_netto"])
         w.writerows(rows)
     if not example:
-        no_cost = sorted(g for g in groups
-                         if g not in BREAK_EVEN and not costs.get(g))
+        no_cost = sorted(g for g in groups if g not in BREAK_EVEN and not costs.get(g))
         unused = sorted(set(costs) - groups)
         print(f"Zapisano {len(rows)} regul do {out_path}")
         if no_cost:

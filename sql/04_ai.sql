@@ -12,5 +12,8 @@ CREATE TABLE IF NOT EXISTS ai_content (
     status                   text NOT NULL DEFAULT 'draft',
     tokens_in                integer,
     tokens_out               integer,
+    quality_score            numeric(4,3),
+    original_score           numeric(4,3),
+    keyword_coverage         numeric(4,3),
     created_at               timestamptz NOT NULL DEFAULT now()
 );

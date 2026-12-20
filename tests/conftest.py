@@ -4,6 +4,7 @@ Testy jednostkowe (test_unit.py) nie potrzebuja bazy ani internetu.
 Testy na bazie (test_baza.py) wymagaja dzialajacego kontenera thesis_db;
 gdy baza jest niedostepna, sa pomijane (SKIPPED), a nie oznaczane jako bledne.
 """
+
 import pytest
 from sqlalchemy import text
 

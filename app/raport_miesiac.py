@@ -5,6 +5,7 @@ Uzycie: python -m app.raport_miesiac --miesiac 2026-06
 
 Granice miesiaca liczone w czasie polskim (Europe/Warsaw), tak jak w panelach.
 """
+
 import argparse
 from datetime import date
 
@@ -78,9 +79,11 @@ def main():
     p = {"od": od, "do": do}
     pd.set_option("display.width", 200)
     with get_engine().connect() as c:
-        for tytul, sql in (("ZAMOWIENIA (data zlozenia)", ZAMOWIENIA),
-                           ("OPLATY (data zaksiegowania, kwoty brutto, minus = koszt)", OPLATY),
-                           ("ZYSK (v_order_profit, bez anulowanych)", ZYSK)):
+        for tytul, sql in (
+            ("ZAMOWIENIA (data zlozenia)", ZAMOWIENIA),
+            ("OPLATY (data zaksiegowania, kwoty brutto, minus = koszt)", OPLATY),
+            ("ZYSK (v_order_profit, bez anulowanych)", ZYSK),
+        ):
             df = pd.read_sql(text(sql), c, params=p)
             print(f"\n=== {tytul}: {od} - {do} (bez {do}) ===")
             print(df.to_string(index=False) if len(df) else "brak danych")

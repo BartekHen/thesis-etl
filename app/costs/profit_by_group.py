@@ -4,10 +4,13 @@ Przychod i oplaty zamowienia (z v_order_profit) dzielone na pozycje
 proporcjonalnie do wartosci pozycji; koszt = ilosc * unit_cost_net.
 Uruchomienie: python -m app.costs.profit_by_group
 """
+
 from collections import defaultdict
+
 from sqlalchemy import text
-from app.db import get_engine
+
 from app.costs.assign_costs import classify, cost_source
+from app.db import get_engine
 
 SQL = """
 WITH it AS (
@@ -27,15 +30,15 @@ LEFT JOIN product_cost pc ON pc.product_key = it.k
 
 
 def run():
-    g = defaultdict(lambda: [0, 0.0, 0.0])          # szt, przychod, zysk
+    g: dict[str, list] = defaultdict(lambda: [0, 0.0, 0.0])  # szt, przychod, zysk
     with get_engine().connect() as c:
-        for k, ch, q, rmf, rev, cogs in c.execute(text(SQL)):
+        for k, _ch, q, rmf, rev, cogs in c.execute(text(SQL)):
             grp = classify(k) or "BRAK"
             row = g[grp]
             row[0] += q
             row[1] += float(rev or 0)
             row[2] += float(rmf or 0) - float(cogs or 0)
-    tot = {}
+    tot: dict[str, list] = {}
     print(f"{'grupa':20}{'zrodlo':>20}{'szt':>6}{'przychod':>11}{'zysk':>10}{'marza':>8}")
     for grp, (q, rev, prof) in sorted(g.items(), key=lambda x: -x[1][2]):
         src = cost_source(grp)

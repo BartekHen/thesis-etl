@@ -1,0 +1,37 @@
+[project]
+name = "thesis-etl"
+version = "1.0.0"
+description = "System automatyzacji i analizy wielokanalowej sprzedazy e-commerce z wykorzystaniem GenAI (praca inzynierska, PWr WIT)"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+extend-exclude = ["venv"]
+
+[tool.ruff.lint]
+# E/F - bledy skladni i nieuzywane nazwy, I - kolejnosc importow,
+# B - typowe pulapki (bugbear), UP - nowoczesna skladnia Pythona
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011"]
+
+# konfiguracja pytest: pytest.ini
+
+[tool.coverage.run]
+source = ["app"]
+omit = ["app/test_orders.py", "app/ai/list_models.py", "app/ai/probe_details.py"]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_unused_ignores = true
+# moduly sprawdzane w CI (rdzen: HTTP, ETL, koszty, CLI)
+files = ["app/http.py", "app/exceptions.py", "app/config.py", "app/logging_config.py",
+         "app/checks.py", "app/pipeline.py", "app/cli.py", "app/etl", "app/costs"]
